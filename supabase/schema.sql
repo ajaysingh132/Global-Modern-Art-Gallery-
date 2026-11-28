@@ -132,13 +132,13 @@ as $$ select coalesce(public.current_profile_role() = 'admin', false) $$;
 
 create or replace function public.current_artist_status(artist_row_id uuid)
 returns text language sql stable security definer set search_path = public
-as $$ select status from public.artists where id = artist_row_id $$;
+as $ select status from public.artists where id = artist_row_id and user_id = auth.uid() $;
 
 create or replace function public.current_artwork_status(artwork_row_id uuid)
 returns text language sql stable security definer set search_path = public
-as $$ select status from public.artworks where id = artwork_row_id $$;
+as $ select w.status from public.artworks w join public.artists a on a.id = w.artist_id where w.id = artwork_row_id and a.user_id = auth.uid() $;
 
-create or replace function public.handle_new_user()
+revoke all on function public.current_artist_status(uuid) from public, anon;\ngrant execute on function public.current_artist_status(uuid) to authenticated, service_role;\nrevoke all on function public.current_artwork_status(uuid) from public, anon;\ngrant execute on function public.current_artwork_status(uuid) to authenticated, service_role;\n\ncreate or replace function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path = public
 as $$
 begin
