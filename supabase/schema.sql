@@ -128,7 +128,15 @@ as $$ select role from public.profiles where id = auth.uid() $$;
 
 create or replace function public.is_admin()
 returns boolean language sql stable security definer set search_path = public
-as $$ select coalesce(public.current_profile_role() = 'admin', false) $$;
+as $ select coalesce(public.current_profile_role() = 'admin', false) $;
+
+create or replace function public.current_artist_status(artist_row_id uuid)
+returns text language sql stable security definer set search_path = public
+as $ select status from public.artists where id = artist_row_id $;
+
+create or replace function public.current_artwork_status(artwork_row_id uuid)
+returns text language sql stable security definer set search_path = public
+as $ select status from public.artworks where id = artwork_row_id $;
 
 create or replace function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path = public
@@ -171,23 +179,24 @@ with check (user_id = auth.uid() or public.is_admin());
 drop policy if exists "Artist owners and admins can update artists" on public.artists;
 create policy "Artist owners and admins can update artists" on public.artists for update
 using (user_id = auth.uid() or public.is_admin())
-with check (user_id = auth.uid() or public.is_admin());
+with check ((user_id = auth.uid() and status = public.current_artist_status(id)) or public.is_admin());
 
 drop policy if exists "Published artworks are public" on public.artworks;
 create policy "Published artworks are public" on public.artworks for select
 using (status = 'published' or public.is_admin() or exists (select 1 from public.artists a where a.id = artist_id and a.user_id = auth.uid()));
 drop policy if exists "Artist owners can create artworks" on public.artworks;
 create policy "Artist owners can create artworks" on public.artworks for insert
-with check (public.is_admin() or exists (select 1 from public.artists a where a.id = artist_id and a.user_id = auth.uid() and a.status = 'approved'));
+with check ((status in ('draft','pending') and not featured and exists (select 1 from public.artists a where a.id = artist_id and a.user_id = auth.uid() and a.status = 'approved')) or public.is_admin());
 drop policy if exists "Artist owners can update artworks" on public.artworks;
 create policy "Artist owners can update artworks" on public.artworks for update
 using (public.is_admin() or exists (select 1 from public.artists a where a.id = artist_id and a.user_id = auth.uid()))
-with check (public.is_admin() or exists (select 1 from public.artists a where a.id = artist_id and a.user_id = auth.uid()));
+with check (public.is_admin() or (status = public.current_artwork_status(id) and exists (select 1 from public.artists a where a.id = artist_id and a.user_id = auth.uid())));
 
 drop policy if exists "Customers read own orders" on public.orders;
 create policy "Customers read own orders" on public.orders for select using (user_id = auth.uid() or public.is_admin());
+-- Order creation and order-item pricing are server-only. A trusted checkout Route Handler
+-- must verify the payment provider and create records with the server-side service role.
 drop policy if exists "Customers create own pending orders" on public.orders;
-create policy "Customers create own pending orders" on public.orders for insert with check (user_id = auth.uid() and status = 'pending');
 drop policy if exists "Admins manage orders" on public.orders;
 create policy "Admins manage orders" on public.orders for update using (public.is_admin()) with check (public.is_admin());
 
@@ -195,8 +204,6 @@ drop policy if exists "Customers read own order items" on public.order_items;
 create policy "Customers read own order items" on public.order_items for select
 using (public.is_admin() or exists (select 1 from public.orders o where o.id = order_id and o.user_id = auth.uid()));
 drop policy if exists "Customers add items to own pending orders" on public.order_items;
-create policy "Customers add items to own pending orders" on public.order_items for insert
-with check (exists (select 1 from public.orders o where o.id = order_id and o.user_id = auth.uid() and o.status = 'pending'));
 
 drop policy if exists "Certificates are publicly verifiable" on public.certificates;
 create policy "Certificates are publicly verifiable" on public.certificates for select using (true);
