@@ -175,7 +175,7 @@ create policy "Approved artists are public" on public.artists for select
 using (status = 'approved' or user_id = auth.uid() or public.is_admin());
 drop policy if exists "Artist owners can create profile" on public.artists;
 create policy "Artist owners can create profile" on public.artists for insert
-with check (user_id = auth.uid() or public.is_admin());
+with check ((user_id = auth.uid() and status = 'pending') or public.is_admin());
 drop policy if exists "Artist owners and admins can update artists" on public.artists;
 create policy "Artist owners and admins can update artists" on public.artists for update
 using (user_id = auth.uid() or public.is_admin())
